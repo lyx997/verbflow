@@ -1,16 +1,21 @@
 <script setup lang="ts">
-// 语音识别输入：用浏览器自带的语音识别（Web Speech API）把说的英文转成文字。
+// 语音识别输入：用浏览器自带的语音识别（Web Speech API）把说的英文实时转成文字。
 // iPhone Safari（需开启 Siri 与听写）、安卓 Chrome、电脑 Chrome/Edge 支持；识别需要联网。
+// 说话过程中持续识别，停顿约 2 秒自动结束，也可以再点一下手动结束。
 import { onBeforeUnmount, ref } from 'vue'
 import Icon from './Icon.vue'
 
+export type MicState = 'idle' | 'starting' | 'listening' | 'hearing'
+
 const props = withDefaults(defineProps<{ lang?: string; disabled?: boolean }>(), { lang: 'en-US', disabled: false })
 const emit = defineEmits<{
-  /** 识别中的临时结果（final=false）与最终结果（final=true） */
-  (e: 'text', text: string, final: boolean): void
+  /** 已确定的文字 + 正在识别中的文字（实时） */
+  (e: 'text', finalText: string, interimText: string): void
+  (e: 'state', state: MicState): void
   (e: 'error', message: string): void
   (e: 'start'): void
-  (e: 'end'): void
+  /** gotText：这次是否识别到了内容 */
+  (e: 'end', gotText: boolean): void
 }>()
 
 type Rec = {
@@ -24,19 +29,39 @@ type Rec = {
   onresult: ((e: any) => void) | null
   onerror: ((e: any) => void) | null
   onend: (() => void) | null
+  onaudiostart: (() => void) | null
+  onspeechstart: (() => void) | null
 }
 const Ctor: (new () => Rec) | undefined =
   typeof window !== 'undefined' ? ((window as any).SpeechRecognition || (window as any).webkitSpeechRecognition) : undefined
 const supported = !!Ctor
 const listening = ref(false)
 let rec: Rec | null = null
+let gotText = false
+let hadError = false
+let silenceTimer: ReturnType<typeof setTimeout> | undefined
+let maxTimer: ReturnType<typeof setTimeout> | undefined
+
+const SILENCE_MS = 2200 // 说完停顿多久自动结束
+const FIRST_WORD_MS = 7000 // 开始后多久还没说话就结束
+const MAX_MS = 30_000 // 单次最长
 
 const ERRORS: Record<string, string> = {
-  'not-allowed': '没有麦克风权限，请在浏览器设置里允许使用麦克风',
-  'service-not-allowed': '当前浏览器不允许语音识别（iPhone 需在设置中开启 Siri 与听写）',
-  'no-speech': '没有听到声音，请再试一次',
-  'audio-capture': '找不到麦克风',
-  network: '语音识别需要联网，请检查网络',
+  'not-allowed': '没有麦克风权限。请在浏览器设置里允许本网站使用麦克风。',
+  'service-not-allowed': '当前浏览器不允许语音识别。iPhone 请在 Safari 中打开本网站（不要从主屏幕图标打开），并在设置中开启 Siri 与听写。',
+  'no-speech': '没有听到声音，请靠近麦克风再试一次。',
+  'audio-capture': '找不到麦克风，或麦克风正被其他应用占用。',
+  network: '语音识别需要联网，请检查网络。',
+  'language-not-supported': '当前设备不支持英语语音识别。',
+}
+
+function clearTimers() {
+  clearTimeout(silenceTimer)
+  clearTimeout(maxTimer)
+}
+function stopAfter(ms: number) {
+  clearTimeout(silenceTimer)
+  silenceTimer = setTimeout(() => rec?.stop(), ms)
 }
 
 function toggle() {
@@ -45,37 +70,61 @@ function toggle() {
     return
   }
   if (!Ctor || props.disabled) return
+  gotText = false
+  hadError = false
   rec = new Ctor()
   rec.lang = props.lang
   rec.interimResults = true
-  rec.continuous = false
+  rec.continuous = true
   rec.maxAlternatives = 1
+  rec.onaudiostart = () => emit('state', 'listening')
+  rec.onspeechstart = () => emit('state', 'hearing')
   rec.onresult = (e: any) => {
-    let text = ''
-    let final = false
+    let fin = ''
+    let interim = ''
     for (let i = 0; i < e.results.length; i++) {
-      text += e.results[i][0].transcript
-      if (e.results[i].isFinal) final = true
+      const t = e.results[i][0]?.transcript || ''
+      if (e.results[i].isFinal) fin += ' ' + t
+      else interim += ' ' + t
     }
-    emit('text', text.trim(), final)
+    fin = fin.replace(/\s+/g, ' ').trim()
+    interim = interim.replace(/\s+/g, ' ').trim()
+    if (fin || interim) gotText = true
+    emit('state', 'hearing')
+    emit('text', fin, interim)
+    stopAfter(SILENCE_MS) // 每出一个词重新计时，停顿后自动结束
   }
   rec.onerror = (e: any) => {
-    if (e.error !== 'aborted') emit('error', ERRORS[e.error] || '语音识别出错：' + e.error)
+    if (e.error === 'aborted') return
+    hadError = true
+    emit('error', ERRORS[e.error] || '语音识别出错：' + e.error)
   }
   rec.onend = () => {
+    clearTimers()
     listening.value = false
-    emit('end')
+    emit('state', 'idle')
+    if (!gotText && !hadError) {
+      emit('error', '没有识别到内容。iPhone 请在 Safari 中打开本网站（从主屏幕图标打开时可能无法识别），也可以直接用键盘上的🎤听写输入。')
+    }
+    emit('end', gotText)
   }
   try {
     rec.start()
     listening.value = true
+    emit('state', 'starting')
     emit('start')
-  } catch {
+    stopAfter(FIRST_WORD_MS)
+    maxTimer = setTimeout(() => rec?.stop(), MAX_MS)
+  } catch (err: any) {
     listening.value = false
+    emit('error', '无法启动语音识别：' + (err?.message || err))
   }
 }
 
-onBeforeUnmount(() => rec?.abort())
+onBeforeUnmount(() => {
+  clearTimers()
+  rec?.abort()
+})
 defineExpose({ supported })
 </script>
 

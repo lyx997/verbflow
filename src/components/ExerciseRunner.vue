@@ -25,21 +25,33 @@ const KIND_LABEL: Record<Exercise['kind'], string> = {
   translate: '中译英', order: '单词排序', fill: '选择正确的词', complete: '场景补全', recall: '中文回忆英文', dictation: '听写',
 }
 const isDict = computed(() => props.exercise.kind === 'dictation')
-// ---- 语音输入：说英文自动转成文字，接在已输入内容后面 ----
+// ---- 语音输入：说英文实时转成文字，填进输入框（接在已输入内容后面），确认后再点“检查” ----
 // 单词拼写题不提供（语音识别会直接给出正确拼写）
 const voiceAllowed = computed(() => !(props.exercise.kind === 'recall' && props.exercise.itemType === 'word'))
 let voiceBase = ''
 const voiceMsg = ref('')
+const micState = ref<'idle' | 'starting' | 'listening' | 'hearing'>('idle')
+const liveFinal = ref('')
+const liveInterim = ref('')
+const liveWords = computed(() => [
+  ...liveFinal.value.split(' ').filter(Boolean).map((w) => ({ w, done: true })),
+  ...liveInterim.value.split(' ').filter(Boolean).map((w) => ({ w, done: false })),
+])
 function onVoiceStart() {
   voiceBase = input.value.trim()
-  voiceMsg.value = '正在听…说完会自动停止'
+  voiceMsg.value = ''
+  liveFinal.value = ''
+  liveInterim.value = ''
 }
-function onVoiceText(text: string, final: boolean) {
-  input.value = (voiceBase ? voiceBase + ' ' : '') + text
-  if (final) {
-    voiceMsg.value = ''
-    nextTick(() => inputEl.value?.focus({ preventScroll: true }))
-  }
+function onVoiceText(fin: string, interim: string) {
+  liveFinal.value = fin
+  liveInterim.value = interim
+  const spoken = [fin, interim].filter(Boolean).join(' ')
+  input.value = [voiceBase, spoken].filter(Boolean).join(' ')
+}
+function onVoiceEnd(got: boolean) {
+  liveInterim.value = ''
+  if (got) nextTick(() => inputEl.value?.focus({ preventScroll: true }))
 }
 function onVoiceError(m: string) {
   voiceMsg.value = m
@@ -63,6 +75,7 @@ function reset() {
   plays.value = 0
   hintStep.value = 0
   voiceMsg.value = ''
+  micState.value = 'idle'
   nextTick(() => {
     inputEl.value?.focus({ preventScroll: true })
     // 听写题自动播放一次（部分手机浏览器需要先点一下播放按钮）
@@ -206,9 +219,20 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onWindowKey))
           :placeholder="ex.kind === 'complete' ? '输入空缺的单词' : '输入英文'" autocapitalize="off" autocomplete="off" spellcheck="false" @keydown.enter="onEnter" />
         <textarea v-else ref="inputEl" v-model="input" class="input en grow" rows="2" :disabled="!!result" :placeholder="isDict ? '听到什么就写什么…' : '用英文表达这句话…'"
           autocapitalize="sentences" autocomplete="off" spellcheck="false" @keydown.enter="onEnter" />
-        <MicButton v-if="voiceAllowed && !result" @start="onVoiceStart" @text="onVoiceText" @error="onVoiceError" @end="voiceMsg.startsWith('正在') && (voiceMsg = '')" />
+        <MicButton v-if="voiceAllowed && !result" @start="onVoiceStart" @text="onVoiceText" @state="micState = $event" @error="onVoiceError" @end="onVoiceEnd" />
       </div>
-      <div v-if="voiceMsg && !result" class="tiny" :class="voiceMsg.startsWith('正在') ? 'faint' : ''" :style="voiceMsg.startsWith('正在') ? '' : 'color: var(--bad)'">{{ voiceMsg }}</div>
+      <!-- 语音识别实时显示 -->
+      <div v-if="micState !== 'idle' && !result" class="live">
+        <div class="live-status tiny">
+          <i class="live-dot" :class="micState" />
+          {{ micState === 'starting' ? '正在打开麦克风…' : micState === 'listening' ? '麦克风已开启，请说英文' : '正在识别…说完停顿一下会自动结束' }}
+        </div>
+        <div class="live-words en">
+          <span v-for="(x, i) in liveWords" :key="i + x.w" :class="{ pending: !x.done }">{{ x.w }}</span>
+          <span v-if="!liveWords.length" class="faint">…</span>
+        </div>
+      </div>
+      <div v-if="voiceMsg && !result" class="small" style="color: var(--bad)">{{ voiceMsg }}</div>
       <div v-if="!result" class="row-between">
         <button v-if="isDict" class="btn ghost sm faint" :disabled="hintStep >= 2" @click="hintStep++">{{ hintStep === 0 ? '提示：看中文意思' : hintStep === 1 ? '再提示：首字母' : '已给出全部提示' }}</button>
         <button v-else class="btn ghost sm faint" @click="showHint = !showHint">{{ showHint ? hint : '提示' }}</button>
@@ -284,6 +308,15 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onWindowKey))
 .d-missing { border: 1px dashed var(--good); color: var(--good); }
 .d-synonym { background: var(--accent-soft); }
 .er-inrow { gap: 8px; align-items: flex-start; }
+.live { background: var(--accent-soft); border-radius: 12px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; }
+.live-status { display: flex; align-items: center; gap: 6px; color: var(--accent-text); }
+.live-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--text-3); }
+.live-dot.listening, .live-dot.hearing { background: var(--bad); animation: blink 1s ease-in-out infinite; }
+.live-words { font-size: 20px; line-height: 1.4; display: flex; flex-wrap: wrap; gap: 2px 6px; min-height: 28px; }
+.live-words span { animation: pop .18s ease-out; }
+.live-words .pending { color: var(--text-3); }
+@keyframes pop { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+@keyframes blink { 50% { opacity: .3; } }
 .er-inrow .input { min-width: 0; }
 .dict { display: flex; align-items: center; gap: 16px; padding: 14px; background: var(--bg-sunken); border-radius: 14px; }
 .dict-play { width: 68px; height: 68px; border-radius: 50%; border: none; background: var(--accent); color: #fff; display: grid; place-items: center; flex-shrink: 0; box-shadow: 0 4px 14px rgba(0,0,0,.15); }
