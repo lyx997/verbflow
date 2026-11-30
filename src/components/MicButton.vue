@@ -31,6 +31,9 @@ type Rec = {
   onend: (() => void) | null
   onaudiostart: (() => void) | null
   onspeechstart: (() => void) | null
+  onstart?: (() => void) | null
+  onsoundstart?: (() => void) | null
+  onnomatch?: (() => void) | null
 }
 const Ctor: (new () => Rec) | undefined =
   typeof window !== 'undefined' ? ((window as any).SpeechRecognition || (window as any).webkitSpeechRecognition) : undefined
@@ -43,6 +46,13 @@ let silenceTimer: ReturnType<typeof setTimeout> | undefined
 let maxTimer: ReturnType<typeof setTimeout> | undefined
 let forceTimer: ReturnType<typeof setTimeout> | undefined
 let ended = true
+/** 诊断：记录这次识别实际触发了哪些事件，失败时附在提示后面，便于排查 */
+let log: string[] = []
+let t0 = 0
+function mark(ev: string) {
+  log.push(`${ev}@${((Date.now() - t0) / 1000).toFixed(1)}s`)
+}
+const diag = () => `（诊断：${log.join(' → ') || '无事件'}；${isAndroid ? '安卓' : isIOS ? 'iOS' : '电脑'}，${navigator.userAgent.match(/Chrome\/[\d]+/)?.[0] || ''}）`
 
 const isAndroid = typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent)
 const isIOS = typeof navigator !== 'undefined' && /iPhone|iPad|iPod/i.test(navigator.userAgent)
@@ -77,6 +87,7 @@ function requestStop() {
   clearTimeout(forceTimer)
   forceTimer = setTimeout(() => {
     if (ended) return
+    mark('无响应强制结束')
     try {
       rec?.abort()
     } catch {
@@ -95,7 +106,8 @@ function finish() {
   clearTimers()
   listening.value = false
   emit('state', 'idle')
-  if (!gotText && !hadError) emit('error', NO_RESULT)
+  mark('结束')
+  if (!gotText && !hadError) emit('error', NO_RESULT + diag())
   emit('end', gotText)
 }
 
@@ -108,14 +120,29 @@ function toggle() {
   gotText = false
   hadError = false
   ended = false
+  log = []
+  t0 = Date.now()
+  // 先收起键盘，避免输入法占用麦克风
+  ;(document.activeElement as HTMLElement | null)?.blur?.()
   rec = new Ctor()
   rec.lang = props.lang
   rec.interimResults = true
-  rec.continuous = true
+  // 安卓 Chrome 的连续识别模式在不少机型上不稳定，用单句模式（说完一句自动结束，词同样实时出现）
+  rec.continuous = !isAndroid
   rec.maxAlternatives = 1
-  rec.onaudiostart = () => emit('state', 'listening')
-  rec.onspeechstart = () => emit('state', 'hearing')
+  rec.onstart = () => mark('开始')
+  rec.onaudiostart = () => {
+    mark('麦克风打开')
+    emit('state', 'listening')
+  }
+  rec.onsoundstart = () => mark('有声音')
+  rec.onspeechstart = () => {
+    mark('检测到说话')
+    emit('state', 'hearing')
+  }
+  rec.onnomatch = () => mark('无匹配')
   rec.onresult = (e: any) => {
+    if (!gotText) mark('出结果')
     let fin = ''
     let interim = ''
     for (let i = 0; i < e.results.length; i++) {
@@ -131,10 +158,10 @@ function toggle() {
     stopAfter(SILENCE_MS) // 每出一个词重新计时，停顿后自动结束
   }
   rec.onerror = (e: any) => {
+    mark('错误:' + e.error)
     if (e.error === 'aborted') return
     hadError = true
-    // 安卓连不上谷歌语音服务时通常报 network
-    emit('error', ERRORS[e.error] || '语音识别出错：' + e.error)
+    emit('error', (ERRORS[e.error] || '语音识别出错：' + e.error) + diag())
   }
   rec.onend = finish
   try {
@@ -147,7 +174,7 @@ function toggle() {
   } catch (err: any) {
     ended = true
     listening.value = false
-    emit('error', '无法启动语音识别：' + (err?.message || err))
+    emit('error', '无法启动语音识别：' + (err?.message || err) + diag())
   }
 }
 
