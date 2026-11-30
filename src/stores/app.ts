@@ -4,7 +4,7 @@ import type { DailySession, ErrorLog, Exercise, ExerciseResult, Grade, ItemType,
 import { emptyUserData, exportBackup, loadUserData, migrate, parseBackup, saveUserData } from '../engine/storage'
 import { isMastered, isWeak, newRecord, pushResult, recordKey, review, weakness } from '../engine/srs'
 import { newSession, STAGES, todayStr } from '../engine/planner'
-import { judge, judgeChoice, type JudgeResult } from '../engine/judge'
+import { judge, judgeChoice, judgeDictation, type JudgeResult } from '../engine/judge'
 import { buildReport, streak as calcStreak, totals as calcTotals } from '../engine/report'
 import { getAIProvider, httpAIProvider, setAIProvider } from '../engine/ai'
 import { tts } from '../engine/tts'
@@ -240,6 +240,7 @@ export const useApp = defineStore('app', () => {
   async function submitAnswer(ex: Exercise, input: string, opts: { practice?: boolean; quiz?: QuizStage } = {}): Promise<JudgeResult> {
     let res: JudgeResult
     if (ex.kind === 'fill') res = judgeChoice(input, ex.answers[0], ex.focus || 'verb')
+    else if (ex.kind === 'dictation') res = judgeDictation(input, ex.answers[0])
     else {
       const phraseText = ex.itemType === 'phrase' ? phraseMap.get(ex.itemId)?.phrase : undefined
       res = judge(input, ex.answers, { phraseText })
@@ -261,7 +262,8 @@ export const useApp = defineStore('app', () => {
       }
     }
     const t = Date.now()
-    const active = ex.kind !== 'fill' && res.verdict !== 'wrong'
+    // 听写是听力练习，不算“主动用出来”
+    const active = ex.kind !== 'fill' && ex.kind !== 'dictation' && res.verdict !== 'wrong'
     const key = recordKey(ex.itemType, ex.itemId)
     if (opts.quiz) {
       // 阶段小测验：卡片评分已经安排过复习间隔。答对只记录“验证通过/会用”，不再重复升级；
@@ -284,7 +286,7 @@ export const useApp = defineStore('app', () => {
     const grade: Grade = res.verdict === 'correct' ? 'good' : res.verdict === 'acceptable' ? 'hard' : 'again'
     rate(ex.itemType, ex.itemId, grade, active)
     // 句子中用到的、已学过的搭配和单词：标记为“主动用出来了”（不改变复习间隔）
-    if (ex.itemType === 'sentence' && res.verdict !== 'wrong' && ex.kind !== 'fill') {
+    if (ex.itemType === 'sentence' && res.verdict !== 'wrong' && ex.kind !== 'fill' && ex.kind !== 'dictation') {
       const sen = sentenceMap.get(ex.itemId)
       for (const pid of sen?.phraseIds || []) {
         const r = getRecord('phrase', pid)

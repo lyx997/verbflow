@@ -12,7 +12,7 @@ const open = computed(() => openErrors(app.data, app.now, 30))
 const cats = computed(() => categoryCounts(open.value).slice(0, 4))
 const fixed = computed(() => recentErrors(app.data.errors, app.now, 30).length - open.value.length)
 const favs = computed(() => app.data.favorites.slice(-6).reverse())
-const drills = ['preposition', 'collocation', 'spelling', 'order'] as const
+const drills = ['listening', 'preposition', 'collocation', 'spelling', 'order'] as const
 </script>
 
 <template>

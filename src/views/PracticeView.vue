@@ -9,7 +9,7 @@ import { CATEGORY_LABELS } from '../engine/judge'
 import { weakRecords } from '../engine/weakness'
 import { isWeak, recordKey } from '../engine/srs'
 import {
-  completeExercise, fillPrepExercise, fillVerbExercise, orderExercise, phraseTranslateExercise, recallPhraseExercise, recallWordExercise, translateExercise,
+  completeExercise, dictationExercise, fillPrepExercise, fillVerbExercise, orderExercise, phraseTranslateExercise, recallPhraseExercise, recallWordExercise, translateExercise,
 } from '../engine/exercises'
 import { seeded, shuffle } from '../utils/text'
 import PageHeader from '../components/PageHeader.vue'
@@ -26,6 +26,7 @@ const title = computed(() => {
   if (verbId) return `${verbId.toUpperCase()} 搭配练习`
   if (sceneId) return `${sceneMap.get(sceneId)?.name} 场景练习`
   if (focus === 'weak') return '薄弱点练习'
+  if (focus === 'listening') return '听写练习'
   if (focus in CATEGORY_LABELS) return `${CATEGORY_LABELS[focus as ErrorCategory]}专项`
   return '自由练习'
 })
@@ -44,6 +45,18 @@ function build(): Exercise[] {
     ss.slice(0, 4).forEach((s) => add(translateExercise(s)))
     ss.slice(4, 6).forEach((s) => add(orderExercise(s, rand)))
     ss.slice(6, 9).forEach((s) => add(completeExercise(s, rand)))
+    ss.slice(9, 11).forEach((s) => add(dictationExercise({ en: s.english, zh: s.chinese }, { type: 'sentence', id: s.id })))
+  } else if (focus === 'listening') {
+    // 听写：优先已学过的场景句和搭配例句，不够再用其他场景句
+    const learnedS = Object.values(app.data.records).filter((r) => r.itemType === 'sentence').map((r) => sentenceMap.get(r.itemId)!).filter(Boolean)
+    const learnedP = Object.values(app.data.records).filter((r) => r.itemType === 'phrase').map((r) => phraseMap.get(r.itemId)!).filter((p) => p?.examples[0])
+    shuffle(learnedS, rand).slice(0, 5).forEach((s) => add(dictationExercise({ en: s.english, zh: s.chinese }, { type: 'sentence', id: s.id })))
+    shuffle(learnedP, rand).slice(0, 3).forEach((p) => add(dictationExercise(p.examples[0], { type: 'phrase', id: p.id })))
+    for (const s of shuffle(sentences.filter((x) => x.difficulty <= 2), rand)) {
+      if (out.length >= 8) break
+      add(dictationExercise({ en: s.english, zh: s.chinese }, { type: 'sentence', id: s.id }))
+    }
+    return out.slice(0, 10)
   } else if (focus === 'preposition') {
     for (const s of shuffle(sentences.filter((x) => /\b(in|on|at|to|for|with|by)\b/i.test(x.english)), rand)) {
       if (out.length >= 10) break

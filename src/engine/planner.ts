@@ -5,7 +5,7 @@ import { coreVerbs, learningOrder, phraseMap, phrases, sceneMap, scenes, sentenc
 import { recordKey } from './srs'
 import { focusCategories, verbWeakness, weakRecords } from './weakness'
 import {
-  completeExercise, fillPrepExercise, fillVerbExercise, orderExercise, phraseTranslateExercise,
+  completeExercise, dictationExercise, fillPrepExercise, fillVerbExercise, orderExercise, phraseTranslateExercise,
   recallPhraseExercise, recallWordExercise, translateExercise,
 } from './exercises'
 import { seeded, shuffle } from '../utils/text'
@@ -139,6 +139,8 @@ export function buildPlan(data: UserData, date: string, now: number, opts: PlanO
 
   // 1) 中译英（场景句）
   pool.slice(0, 3).forEach((x) => add(translateExercise(x)))
+  // 1.5) 听写：今天场景里的另外两句（只听不看，练听力）
+  ;[pool[5] || pool[0], pool[6] || pool[1]].forEach((x) => x && add(dictationExercise({ en: x.english, zh: x.chinese }, { type: 'sentence', id: x.id })))
   // 2) 单词排序
   add(orderExercise(pool[3] || pool[0], rand))
   // 3) 场景补全
@@ -177,6 +179,12 @@ export function buildPlan(data: UserData, date: string, now: number, opts: PlanO
     } else if (f === 'spelling' || f === 'noun') {
       weakRecords(data, 'word', 2).forEach((r) => add(recallWordExercise(r.itemId)))
       if (exercises.filter((e) => e.id.startsWith('rw:')).length === 0) newWordIds.slice(0, 2).forEach((id) => add(recallWordExercise(id)))
+    } else if (f === 'listening') {
+      // 听力薄弱：多加两道听写（今日搭配的例句）
+      phraseIds.slice(0, 2).forEach((pid) => {
+        const p = phraseMap.get(pid)
+        if (p?.examples[0]) add(dictationExercise(p.examples[0], { type: 'phrase', id: p.id }))
+      })
     } else if (f === 'order') {
       add(orderExercise(pool[5] || pool[2], rand))
     } else if (f === 'collocation' || f === 'verb') {

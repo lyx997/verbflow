@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { judge, judgeChoice } from '../src/engine/judge'
+import { judge, judgeChoice, judgeDictation } from '../src/engine/judge'
 import { review, newRecord, DAY, MINUTE, isMastered, isWeak, weakness } from '../src/engine/srs'
 import { openErrors, weakRecords } from '../src/engine/weakness'
 import { buildPlan, newSession } from '../src/engine/planner'
@@ -280,5 +280,33 @@ describe('薄弱点改正', () => {
     data.records[r.id] = r
     expect(openErrors(data, t0 + 30 * MINUTE).map((e) => e.itemKey)).toEqual(['phrase:p2'])
     expect(weakRecords(data, 'phrase').map((x) => x.id)).toEqual(['phrase:p2'])
+  })
+})
+
+describe('听写', () => {
+  const S = "I'll be there in ten minutes."
+  it('完全听对（忽略大小写、标点，缩写等价，数字等价）', () => {
+    expect(judgeDictation("i'll be there in ten minutes", S).verdict).toBe('correct')
+    expect(judgeDictation('I will be there in 10 minutes.', S).verdict).toBe('correct')
+  })
+  it('拼写小错算基本正确，并标出', () => {
+    const r = judgeDictation("I'll be there in ten minuts.", S)
+    expect(r.verdict).toBe('acceptable')
+    expect(r.categories).toContain('spelling')
+  })
+  it('漏听、听错算错，并归为听力错误', () => {
+    const r = judgeDictation("I'll be there ten minutes.", S)
+    expect(r.verdict).toBe('wrong')
+    expect(r.categories).toContain('listening')
+    expect(r.diff.find((d) => d.status === 'missing')?.text).toBe('in')
+    const r2 = judgeDictation("I'll be here in ten minutes.", S)
+    expect(r2.diff.find((d) => d.status === 'wrong')?.expected).toBe('there')
+  })
+  it('同义说法不算对（听写只认原句）', () => {
+    expect(judgeDictation("I'll arrive in ten minutes.", S).verdict).toBe('wrong')
+  })
+  it('每日计划包含两道听写', () => {
+    const plan = buildPlan(emptyUserData(), '2026-11-30', new Date('2026-11-30T09:00:00').getTime())
+    expect(plan.exercises.filter((e) => e.kind === 'dictation').length).toBe(2)
   })
 })

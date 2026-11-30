@@ -209,6 +209,20 @@ export function recallPhraseExercise(p: Phrase): Exercise {
   }
 }
 
+/** 听写：只播放英文，听完写下来；中文翻译作为提示 */
+export function dictationExercise(text: { en: string; zh: string }, item: { type: Exercise['itemType']; id: string }): Exercise {
+  return {
+    id: `dt:${item.type}:${item.id}`,
+    kind: 'dictation',
+    prompt: text.zh,
+    speak: text.en,
+    answers: [text.en],
+    itemType: item.type,
+    itemId: item.id,
+    focus: 'listening',
+  }
+}
+
 /** 中文 → 英文单词回忆（拼写专项） */
 export function recallWordExercise(wordId: string): Exercise | null {
   const w = wordMap.get(wordId)

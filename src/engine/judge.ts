@@ -1,7 +1,7 @@
 // 规则判题：标准答案 + 可接受答案 + 词级对齐分析
 // 不因表达方式与标准答案不同就判错：同义替换、礼貌程度不同、缩写形式均视为可接受
 import type { ErrorCategory } from '../types'
-import { lemmaCandidates, levenshtein, normalize, verbForms } from '../utils/text'
+import { lemmaCandidates, levenshtein, normalize, tokenize, verbForms } from '../utils/text'
 import { isKnownToken, lookupWord } from '../data'
 
 export type Verdict = 'correct' | 'acceptable' | 'wrong'
@@ -288,4 +288,76 @@ export const CATEGORY_LABELS: Record<ErrorCategory, string> = {
   spelling: '拼写',
   article: '冠词',
   missing: '表达不完整',
+  listening: '听力',
+}
+
+// ---------------- 听写判题 ----------------
+// 只认原句（听到什么写什么，同义词不算），缩写与展开等价（I'm = I am），数字与英文数字等价，
+// 忽略大小写和标点。逐词对齐后标出：漏听、听错、拼写小错、多写。
+const NUM_WORDS: Record<string, string> = {
+  zero: '0', one: '1', two: '2', three: '3', four: '4', five: '5', six: '6', seven: '7', eight: '8', nine: '9', ten: '10',
+  eleven: '11', twelve: '12', fifteen: '15', twenty: '20', thirty: '30', fifty: '50', hundred: '100',
+}
+const numKey = (w: string) => NUM_WORDS[w] ?? w
+
+export function judgeDictation(input: string, answer: string): JudgeResult {
+  const exp = tokenize(answer)
+  const got = tokenize(input)
+  const expRaw = answer
+  const same = (a: string, b: string) => numKey(a) === numKey(b)
+  // 写成了另一个真实存在的词（here / there）是听错，不是拼写错误
+  const typoOk = (a: string, b: string) => {
+    if (isKnownToken(a)) return false
+    const d = levenshtein(a, b)
+    return a.length >= 4 && b.length >= 4 && d <= (b.length >= 8 ? 2 : 1)
+  }
+  // 编辑距离对齐：匹配 0，拼写小错 0.6，替换 1，增删 1
+  const n = got.length
+  const m = exp.length
+  const dp: number[][] = Array.from({ length: n + 1 }, (_, i) => Array.from({ length: m + 1 }, (_, j) => (i === 0 ? j : j === 0 ? i : 0)))
+  for (let i = 1; i <= n; i++)
+    for (let j = 1; j <= m; j++) {
+      const c = same(got[i - 1], exp[j - 1]) ? 0 : typoOk(got[i - 1], exp[j - 1]) ? 0.6 : 1
+      dp[i][j] = Math.min(dp[i - 1][j - 1] + c, dp[i - 1][j] + 1, dp[i][j - 1] + 1)
+    }
+  const diff: DiffToken[] = []
+  let i = n
+  let j = m
+  while (i > 0 || j > 0) {
+    if (i > 0 && j > 0) {
+      const a = got[i - 1]
+      const b = exp[j - 1]
+      const c = same(a, b) ? 0 : typoOk(a, b) ? 0.6 : 1
+      if (Math.abs(dp[i][j] - (dp[i - 1][j - 1] + c)) < 1e-9) {
+        diff.unshift(c === 0 ? { text: a, status: 'ok' } : { text: a, status: c < 1 ? 'typo' : 'wrong', expected: b })
+        i--
+        j--
+        continue
+      }
+    }
+    if (j > 0 && (i === 0 || Math.abs(dp[i][j] - (dp[i][j - 1] + 1)) < 1e-9)) {
+      diff.unshift({ text: exp[j - 1], status: 'missing' })
+      j--
+    } else {
+      diff.unshift({ text: got[i - 1], status: 'extra' })
+      i--
+    }
+  }
+  const count = (s: DiffToken['status']) => diff.filter((d) => d.status === s).length
+  const typos = count('typo')
+  const wrong = count('wrong')
+  const missing = count('missing')
+  const extra = count('extra')
+  const okCount = count('ok')
+  const verdict: Verdict = !typos && !wrong && !missing && !extra ? 'correct' : !wrong && !missing && !extra && typos <= 2 ? 'acceptable' : 'wrong'
+  const categories: ErrorCategory[] = []
+  if (wrong || missing || extra) categories.push('listening')
+  if (typos) categories.push('spelling')
+  const notes: string[] = []
+  if (missing) notes.push(`漏听了 ${missing} 个词：${diff.filter((d) => d.status === 'missing').map((d) => d.text).join('、')}`)
+  for (const d of diff.filter((x) => x.status === 'wrong').slice(0, 3)) notes.push(`听成了 ${d.text} → 应为 ${d.expected}`)
+  for (const d of diff.filter((x) => x.status === 'typo').slice(0, 3)) notes.push(`拼写：${d.text} → ${d.expected}`)
+  if (extra) notes.push(`多写了：${diff.filter((d) => d.status === 'extra').map((d) => d.text).join('、')}`)
+  if (verdict === 'correct') notes.push('全部听对了！')
+  return { verdict, score: m ? okCount / m : 0, best: expRaw, categories, notes, diff, alternatives: [] }
 }

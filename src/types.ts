@@ -107,6 +107,7 @@ export type ErrorCategory =
   | 'spelling' // 拼写错误
   | 'article' // 冠词错误
   | 'missing' // 漏词/表达不完整
+  | 'listening' // 听力（听写漏听、听错）
 
 export interface ErrorLog {
   at: number
@@ -128,7 +129,7 @@ export interface StageState {
   quizDone?: boolean
 }
 
-export type ExerciseKind = 'translate' | 'order' | 'fill' | 'complete' | 'recall'
+export type ExerciseKind = 'translate' | 'order' | 'fill' | 'complete' | 'recall' | 'dictation'
 
 export interface Exercise {
   id: string

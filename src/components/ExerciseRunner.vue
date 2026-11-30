@@ -21,7 +21,16 @@ const showHint = ref(false)
 const inputEl = ref<HTMLTextAreaElement | HTMLInputElement | null>(null)
 
 const KIND_LABEL: Record<Exercise['kind'], string> = {
-  translate: '中译英', order: '单词排序', fill: '选择正确的词', complete: '场景补全', recall: '中文回忆英文',
+  translate: '中译英', order: '单词排序', fill: '选择正确的词', complete: '场景补全', recall: '中文回忆英文', dictation: '听写',
+}
+const isDict = computed(() => props.exercise.kind === 'dictation')
+/** 听写：播放次数；提示分两步：先给中文意思，再给首字母 */
+const plays = ref(0)
+const hintStep = ref(0)
+const ttsOk = typeof window !== 'undefined' && 'speechSynthesis' in window
+function play(slow = false) {
+  plays.value++
+  app.speak(ex.value.speak || ex.value.answers[0], slow)
 }
 const ex = computed(() => props.exercise)
 
@@ -31,7 +40,13 @@ function reset() {
   picked.value = []
   result.value = null
   showHint.value = false
-  nextTick(() => inputEl.value?.focus({ preventScroll: true }))
+  plays.value = 0
+  hintStep.value = 0
+  nextTick(() => {
+    inputEl.value?.focus({ preventScroll: true })
+    // 听写题自动播放一次（部分手机浏览器需要先点一下播放按钮）
+    if (props.exercise.kind === 'dictation' && ttsOk) setTimeout(() => play(), 250)
+  })
 }
 
 const orderText = computed(() => picked.value.map((i) => ex.value.tokens![i]).join(' '))
@@ -81,6 +96,7 @@ const optionsEn = computed(() => (ex.value.options || []).every((o) => /^[\x00-\
 const fullAnswer = computed(() => {
   const e = ex.value
   if ((e.kind === 'fill' || e.kind === 'complete') && e.cloze) return e.cloze.replace(/[A-Za-z]?_{2,}/, e.answers[0])
+  if (e.kind === 'dictation') return e.answers[0]
   if (e.speak && e.speak !== e.answers[0]) return `${e.speak} = ${e.answers[0]}`
   return result.value?.best ?? e.answers[0]
 })
@@ -89,7 +105,11 @@ const speakText = computed(() => {
   if ((e.kind === 'fill' || e.kind === 'complete') && e.cloze) return fullAnswer.value
   return e.speak || result.value?.best || e.answers[0]
 })
-const verdictText = computed(() => ({ correct: '正确', acceptable: '基本正确', wrong: '再想想' })[result.value?.verdict ?? 'wrong'])
+const verdictText = computed(() =>
+  isDict.value
+    ? ({ correct: '全部听对', acceptable: '基本听对（有拼写小错）', wrong: '有地方没听出来' })[result.value?.verdict ?? 'wrong']
+    : ({ correct: '正确', acceptable: '基本正确', wrong: '再想想' })[result.value?.verdict ?? 'wrong'],
+)
 reset()
 
 // 出结果后输入框被禁用、失去焦点，用全局回车进入下一题
@@ -111,7 +131,24 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onWindowKey))
       <span v-if="ex.context" class="tiny faint">{{ ex.context }}</span>
     </div>
 
-    <div v-if="ex.promptEn" class="row" style="gap: 4px">
+    <!-- 听写：只给声音，不显示英文 -->
+    <template v-if="isDict">
+      <div class="dict">
+        <button class="dict-play" :aria-label="'播放'" @click="play()"><Icon name="volume" :size="30" /></button>
+        <div class="stack" style="gap: 6px">
+          <div class="dict-title">听一听，写下你听到的句子</div>
+          <div class="row" style="gap: 8px">
+            <button class="btn sm soft" @click="play()"><Icon name="play" :size="14" /> 再听一遍</button>
+            <button class="btn sm" @click="play(true)"><Icon name="slow" :size="15" /> 慢速</button>
+          </div>
+          <div class="tiny faint">已播放 {{ plays }} 次</div>
+        </div>
+      </div>
+      <p v-if="!ttsOk" class="small" style="color: var(--bad)">当前浏览器不支持英语朗读，无法听写，可以点“不会”跳过。</p>
+      <div v-if="hintStep >= 1 && !result" class="small muted">中文意思：{{ ex.prompt }}</div>
+      <div v-if="hintStep >= 2 && !result" class="small muted en">{{ hint }}</div>
+    </template>
+    <div v-else-if="ex.promptEn" class="row" style="gap: 4px">
       <div class="er-prompt en er-prompt-en">{{ ex.prompt }}</div>
       <SpeakButton :text="ex.speak || ex.prompt" />
     </div>
@@ -145,10 +182,11 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onWindowKey))
     <template v-else>
       <input v-if="ex.kind === 'complete' || ex.kind === 'recall'" ref="inputEl" v-model="input" class="input en" :disabled="!!result"
         :placeholder="ex.kind === 'complete' ? '输入空缺的单词' : '输入英文'" autocapitalize="off" autocomplete="off" spellcheck="false" @keydown.enter="onEnter" />
-      <textarea v-else ref="inputEl" v-model="input" class="input en" rows="2" :disabled="!!result" placeholder="用英文表达这句话…"
+      <textarea v-else ref="inputEl" v-model="input" class="input en" rows="2" :disabled="!!result" :placeholder="isDict ? '听到什么就写什么…' : '用英文表达这句话…'"
         autocapitalize="sentences" autocomplete="off" spellcheck="false" @keydown.enter="onEnter" />
       <div v-if="!result" class="row-between">
-        <button class="btn ghost sm faint" @click="showHint = !showHint">{{ showHint ? hint : '提示' }}</button>
+        <button v-if="isDict" class="btn ghost sm faint" :disabled="hintStep >= 2" @click="hintStep++">{{ hintStep === 0 ? '提示：看中文意思' : hintStep === 1 ? '再提示：首字母' : '已给出全部提示' }}</button>
+        <button v-else class="btn ghost sm faint" @click="showHint = !showHint">{{ showHint ? hint : '提示' }}</button>
       </div>
     </template>
 
@@ -172,6 +210,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onWindowKey))
       <div class="fb-ans">
         <div class="tiny faint">参考答案</div>
         <div class="row" style="gap: 2px"><span class="en grow" style="font-weight: 560">{{ fullAnswer }}</span><SpeakButton :text="speakText" :size="17" /></div>
+        <div v-if="isDict" class="small muted" style="margin-top: 4px">{{ ex.prompt }}</div>
         <div v-if="result.alternatives.length && ex.kind === 'translate'" class="small muted" style="margin-top: 6px">
           其他正确说法：<span v-for="(a, i) in result.alternatives" :key="a" class="en">{{ a }}<span v-if="i < result.alternatives.length - 1"> / </span></span>
         </div>
@@ -219,4 +258,8 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onWindowKey))
 .d-extra { text-decoration: line-through; color: var(--text-3); }
 .d-missing { border: 1px dashed var(--good); color: var(--good); }
 .d-synonym { background: var(--accent-soft); }
+.dict { display: flex; align-items: center; gap: 16px; padding: 14px; background: var(--bg-sunken); border-radius: 14px; }
+.dict-play { width: 68px; height: 68px; border-radius: 50%; border: none; background: var(--accent); color: #fff; display: grid; place-items: center; flex-shrink: 0; box-shadow: 0 4px 14px rgba(0,0,0,.15); }
+.dict-play:active { transform: scale(.96); }
+.dict-title { font-weight: 620; font-size: 16px; }
 </style>
