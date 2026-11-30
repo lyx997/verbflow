@@ -72,7 +72,9 @@ const FIRST_WORD_MS = 7000 // 开始后多久还没说话就结束
 const MAX_MS = 30_000 // 单次最长
 
 const ERRORS: Record<string, string> = {
-  'not-allowed': '没有麦克风权限。请在浏览器设置里允许本网站使用麦克风。',
+  'not-allowed': isAndroid
+    ? '没有麦克风权限。如果 Chrome 里已经允许本网站使用麦克风，那缺的是手机里“Google”应用的权限（安卓 Chrome 交给它来识别）：设置 → 应用 → Google → 权限 → 麦克风，选“允许”。可以打开 Google 应用点麦克风搜索验证。'
+    : '没有麦克风权限。请在浏览器设置里允许本网站使用麦克风。',
   'service-not-allowed': '当前浏览器不允许语音识别。iPhone 请在 Safari 中打开本网站（不要从主屏幕图标打开），并在设置中开启 Siri 与听写。',
   'no-speech': '没有听到声音，请靠近麦克风再试一次。',
   'audio-capture': '找不到麦克风，或麦克风正被其他应用占用。',
