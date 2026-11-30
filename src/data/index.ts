@@ -11,6 +11,7 @@ import verbs3 from './raw/verbs3'
 import { adjectives, adverbs } from './raw/adjadv'
 import { conjunctions, determiners, modals, prepositions, pronouns } from './raw/functionWords'
 import phrasesRaw from './raw/phrases'
+import phrasesRaw2 from './raw/phrases2'
 import scenesRaw from './raw/scenes'
 
 export const SCENE_IDS = ['airport', 'hotel', 'restaurant', 'shopping', 'bank', 'hospital', 'transport', 'work', 'social', 'travel', 'smalltalk', 'hobbies', 'opinions', 'plans', 'formalgreet', 'reception'] as const
@@ -143,11 +144,17 @@ export const phrases: Phrase[] = []
 
 {
   let current: CoreVerb | null = null
-  for (const line of phrasesRaw.split('\n')) {
+  for (const line of (phrasesRaw + '\n' + phrasesRaw2).split('\n')) {
     const l = line.trim()
     if (!l || l.startsWith('//')) continue
     if (l.startsWith('@')) {
       const [id, forms, phonetic, meaning, note] = l.slice(1).split('|')
+      // 扩充文件里只写 @id：继续给已有动词追加搭配
+      const existing = coreVerbs.find((v) => v.id === id)
+      if (existing) {
+        current = existing
+        continue
+      }
       current = { id, verb: id, forms, phonetic, meaning, note, phraseIds: [], wordId: wordMap.has(`v-${id}`) ? `v-${id}` : undefined }
       coreVerbs.push(current)
       continue

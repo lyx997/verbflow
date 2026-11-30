@@ -180,13 +180,28 @@ export function completeExercise(s: Sentence, rand: Rand): Exercise | null {
 }
 
 /** 中文 → 英文搭配回忆 */
+/**
+ * 两个中文释义是否表达同一个意思：有任一义项相同。
+ * 比较前去掉括号说明和“一下/一看/一会儿/一点”等成分，所以“看一看”与“看一下（…）”算同义，
+ * 但“付款”与“收款”、“打电话”与“打电话请病假”不算。
+ */
+export function meaningsOverlap(a: string, b: string): boolean {
+  const seg = (s: string) =>
+    s.split(/[；;，,]/).map((x) => x.replace(/[（(].*?[)）]/g, '').replace(/一下|一看|一会儿|一点/g, '').trim()).filter(Boolean)
+  const A = seg(a)
+  const B = seg(b)
+  return A.some((x) => B.includes(x))
+}
+
 export function recallPhraseExercise(p: Phrase): Exercise {
+  // 意思相同的其他搭配也算对（如“看一下”：take a look / have a look），不同但正确的说法不判错
+  const same = [...phraseMap.values()].filter((x) => x.id !== p.id && meaningsOverlap(x.meaning, p.meaning)).map((x) => x.phrase)
   return {
     id: `rp:${p.id}`,
     kind: 'recall',
     prompt: p.meaning,
     context: `核心动词：${p.verbId.toUpperCase()}`,
-    answers: [p.phrase],
+    answers: [p.phrase, ...same],
     itemType: 'phrase',
     itemId: p.id,
     verbId: p.verbId,

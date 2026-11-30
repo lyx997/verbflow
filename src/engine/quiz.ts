@@ -5,7 +5,7 @@
 //   很熟      → 看中文写英文（写得出吗）
 import type { Exercise, LearningRecord } from '../types'
 import { phraseMap, verbMap, wordMap, words } from '../data'
-import { fillVerbExercise, recallPhraseExercise, recallWordExercise } from './exercises'
+import { fillVerbExercise, meaningsOverlap, recallPhraseExercise, recallWordExercise } from './exercises'
 import { shuffle } from '../utils/text'
 
 type Rand = () => number
@@ -98,7 +98,7 @@ export function buildWordQuiz(ids: string[], records: Record<string, LearningRec
 function phraseMeaningChoice(id: string, rand: Rand): Exercise {
   const p = phraseMap.get(id)!
   const others = shuffle(
-    [...phraseMap.values()].filter((x) => x.id !== id && x.meaning !== p.meaning),
+    [...phraseMap.values()].filter((x) => x.id !== id && !meaningsOverlap(x.meaning, p.meaning)),
     rand,
   )
   // 优先同一动词的其他搭配作为干扰项，最能检验是否区分清楚

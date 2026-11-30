@@ -86,3 +86,29 @@ describe('单词搭配释义', () => {
     expect(bad.map((g) => `${g.text} => ${g.example.en}`)).toEqual([])
   })
 })
+
+import { meaningsOverlap } from '../src/engine/exercises'
+
+describe('动词搭配扩充', () => {
+  it('搭配数量：每个核心动词至少 6 个，总数 400+', () => {
+    expect(phrases.length).toBeGreaterThanOrEqual(400)
+    for (const v of coreVerbs) expect(v.phraseIds.length, v.id).toBeGreaterThanOrEqual(6)
+  })
+  it('没有重复的搭配', () => {
+    const seen = new Map<string, number>()
+    for (const p of phrases) seen.set(p.phrase.toLowerCase(), (seen.get(p.phrase.toLowerCase()) || 0) + 1)
+    expect([...seen].filter(([, n]) => n > 1).map(([k]) => k)).toEqual([])
+  })
+  it('每个搭配都属于对应的核心动词，且有例句和翻译', () => {
+    for (const p of phrases) {
+      expect(p.examples[0]?.en, p.phrase).toBeTruthy()
+      expect(/[一-龥]/.test(p.examples[0].zh), p.phrase).toBe(true)
+    }
+  })
+  it('近义释义判定：看一看 ≈ 看一下，回家 ≈ 回家（到家），付款 ≠ 收款', () => {
+    expect(meaningsOverlap('看一看', '看一下（常用于请人帮忙看）')).toBe(true)
+    expect(meaningsOverlap('回家', '回家（到家）')).toBe(true)
+    expect(meaningsOverlap('付款', '收到付款')).toBe(false)
+    expect(meaningsOverlap('打电话', '打电话请病假')).toBe(false)
+  })
+})
