@@ -46,6 +46,10 @@ let silenceTimer: ReturnType<typeof setTimeout> | undefined
 let maxTimer: ReturnType<typeof setTimeout> | undefined
 let forceTimer: ReturnType<typeof setTimeout> | undefined
 let ended = true
+let audioStarted = false
+/** 安卓：识别服务启动了但麦克风一直没打开——通常是“Google”应用本身没有麦克风权限或被禁止后台启动 */
+const MIC_BLOCKED =
+  '语音服务已启动，但没能打开麦克风。安卓 Chrome 是交给手机里的“Google”应用来识别的，需要给 Google 应用单独开权限：设置 → 应用 → Google → 权限 → 麦克风，选“允许”；小米/Redmi/vivo/OPPO/realme 等手机还要在 Google 应用里开启“自启动”，并把耗电设为“无限制”。可以先打开 Google 应用点麦克风搜索试试，那里能用这里就能用。也可以直接用键盘（如 Gboard）上的🎤语音输入。'
 /** 诊断：记录这次识别实际触发了哪些事件，失败时附在提示后面，便于排查 */
 let log: string[] = []
 let t0 = 0
@@ -107,7 +111,7 @@ function finish() {
   listening.value = false
   emit('state', 'idle')
   mark('结束')
-  if (!gotText && !hadError) emit('error', NO_RESULT + diag())
+  if (!gotText && !hadError) emit('error', (isAndroid && !audioStarted ? MIC_BLOCKED : NO_RESULT) + diag())
   emit('end', gotText)
 }
 
@@ -120,6 +124,7 @@ function toggle() {
   gotText = false
   hadError = false
   ended = false
+  audioStarted = false
   log = []
   t0 = Date.now()
   // 先收起键盘，避免输入法占用麦克风
@@ -132,6 +137,7 @@ function toggle() {
   rec.maxAlternatives = 1
   rec.onstart = () => mark('开始')
   rec.onaudiostart = () => {
+    audioStarted = true
     mark('麦克风打开')
     emit('state', 'listening')
   }
