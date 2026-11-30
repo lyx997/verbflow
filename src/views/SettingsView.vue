@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, nextTick, onMounted, ref } from 'vue'
 import type { StageId } from '../types'
 import { useApp } from '../stores/app'
 import { STAGES } from '../engine/planner'
@@ -71,6 +71,50 @@ async function doImport(e: Event) {
     if (fileEl.value) fileEl.value.value = ''
   }
 }
+// ---- 复制 / 粘贴备份文本：手机上换网址、换浏览器时比文件更方便 ----
+const copyText = ref('')
+const pasteText = ref('')
+const showPaste = ref(false)
+const copyBox = ref<HTMLTextAreaElement>()
+async function doCopy() {
+  copyText.value = app.exportJSON()
+  await nextTick()
+  const el = copyBox.value
+  if (!el) return
+  el.focus()
+  el.select()
+  el.setSelectionRange(0, copyText.value.length)
+  let ok = false
+  try {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(copyText.value)
+      ok = true
+    } else ok = document.execCommand('copy')
+  } catch {
+    ok = false
+  }
+  flash(ok ? '备份文本已复制，到新网址粘贴即可' : '请长按下方文本框，全选后复制')
+}
+function doPaste() {
+  const text = pasteText.value.trim()
+  if (!text) return
+  try {
+    JSON.parse(text)
+  } catch {
+    alert('粘贴的内容不完整或格式不对，请重新复制全部备份文本')
+    return
+  }
+  if (!confirm('恢复会用这份备份覆盖当前所有学习数据，确定继续吗？')) return
+  try {
+    app.importJSON(text)
+    pasteText.value = ''
+    showPaste.value = false
+    flash('数据已恢复')
+  } catch (err: any) {
+    alert('恢复失败：' + (err?.message || '格式不正确'))
+  }
+}
+
 function doReset() {
   if (!confirm('确定清空全部学习记录吗？此操作无法撤销。建议先导出备份。')) return
   app.resetAll()
@@ -148,6 +192,16 @@ function doReset() {
         <button class="btn" @click="fileEl?.click()"><Icon name="upload" :size="16" /> 导入 JSON</button>
       </div>
       <input ref="fileEl" type="file" accept="application/json,.json" hidden @change="doImport" />
+      <div class="grid-2">
+        <button class="btn soft" @click="doCopy"><Icon name="flip" :size="16" /> 复制备份文本</button>
+        <button class="btn soft" @click="showPaste = !showPaste"><Icon name="pencil" :size="16" /> 粘贴备份恢复</button>
+      </div>
+      <textarea v-if="copyText" ref="copyBox" class="input mono" style="height: auto; font-size: 12px" rows="3" readonly :value="copyText" @focus="($event.target as HTMLTextAreaElement).select()" />
+      <div v-if="showPaste" class="stack" style="gap: 8px">
+        <textarea v-model="pasteText" class="input mono" style="height: auto" rows="4" placeholder="在这里粘贴从另一个网址或浏览器复制的备份文本" />
+        <button class="btn primary block" :disabled="!pasteText.trim()" @click="doPaste">恢复这份数据</button>
+      </div>
+      <p class="tiny faint">换网址或换浏览器：在旧的地方点“复制备份文本”，到新的地方点“粘贴备份恢复”，粘贴后恢复即可。</p>
       <button class="btn danger block" @click="doReset"><Icon name="trash" :size="16" /> 清空全部学习数据</button>
       <p class="tiny faint">数据保存在本机浏览器（IndexedDB + localStorage 双备份）。更换设备或清理浏览器前请先导出备份。</p>
     </section>
