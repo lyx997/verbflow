@@ -18,6 +18,7 @@ export const DEFAULT_SETTINGS: Settings = {
   slowRate: 0.7,
   autoPlay: false,
   aiEndpoint: '',
+  voiceEngine: 'auto',
 }
 
 export function emptyUserData(): UserData {

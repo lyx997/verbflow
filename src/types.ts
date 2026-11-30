@@ -220,6 +220,8 @@ export interface Settings {
   slowRate: number
   autoPlay: boolean
   aiEndpoint: string // 预留：未来 AI 语义判分服务
+  /** 语音输入方式：auto 自动（优先浏览器自带，安卓失败时自动改用本地模型）/ browser 浏览器自带 / local 本地模型 */
+  voiceEngine: 'auto' | 'browser' | 'local'
 }
 
 export interface UserData {

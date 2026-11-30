@@ -1,11 +1,14 @@
 <script setup lang="ts">
-// 语音识别输入：用浏览器自带的语音识别（Web Speech API）把说的英文实时转成文字。
+// 语音识别输入：两种方式——浏览器自带的语音识别（Web Speech API），或本地模型（Whisper，网页内运行）。
+// 设置为“自动”时优先用浏览器自带；安卓上它用不了时自动改用本地模型。
 // iPhone Safari（需开启 Siri 与听写）、安卓 Chrome、电脑 Chrome/Edge 支持；识别需要联网。
 // 说话过程中持续识别，停顿约 2 秒自动结束，也可以再点一下手动结束。
-import { onBeforeUnmount, ref } from 'vue'
+import { computed, onBeforeUnmount, ref } from 'vue'
 import Icon from './Icon.vue'
+import { useApp } from '../stores/app'
+import { LocalRecognizer, localAsrSupported } from '../engine/localAsr'
 
-export type MicState = 'idle' | 'starting' | 'listening' | 'hearing'
+export type MicState = 'idle' | 'starting' | 'loading' | 'listening' | 'hearing' | 'transcribing'
 
 const props = withDefaults(defineProps<{ lang?: string; disabled?: boolean }>(), { lang: 'en-US', disabled: false })
 const emit = defineEmits<{
@@ -16,7 +19,10 @@ const emit = defineEmits<{
   (e: 'start'): void
   /** gotText：这次是否识别到了内容 */
   (e: 'end', gotText: boolean): void
+  /** 本地模型首次下载进度 0~100 */
+  (e: 'progress', value: number): void
 }>()
+const app = useApp()
 
 type Rec = {
   lang: string
@@ -37,7 +43,14 @@ type Rec = {
 }
 const Ctor: (new () => Rec) | undefined =
   typeof window !== 'undefined' ? ((window as any).SpeechRecognition || (window as any).webkitSpeechRecognition) : undefined
-const supported = !!Ctor
+const localOk = localAsrSupported()
+const supported = !!Ctor || localOk
+/** 本次使用哪种识别：本地模型 / 浏览器自带 */
+const useLocal = computed(() => {
+  const e = app.data.settings.voiceEngine || 'auto'
+  return localOk && (e === 'local' || (e === 'auto' && !Ctor))
+})
+let local: LocalRecognizer | null = null
 const listening = ref(false)
 let rec: Rec | null = null
 let gotText = false
@@ -106,6 +119,14 @@ function stopAfter(ms: number) {
   clearTimeout(silenceTimer)
   silenceTimer = setTimeout(requestStop, ms)
 }
+/** auto 模式下安卓浏览器自带识别不可用：自动改用本地模型 */
+function switchToLocal(): boolean {
+  if ((app.data.settings.voiceEngine || 'auto') !== 'auto' || !isAndroid || !localOk) return false
+  app.updateSettings({ voiceEngine: 'local' })
+  emit('error', '这台手机上 Chrome 自带的语音识别用不了，已自动改为“本地识别”（在网页里运行识别模型，不依赖 Google 应用；首次需下载约 40MB）。请再点一次🎤。' + diag())
+  return true
+}
+
 function finish() {
   if (ended) return
   ended = true
@@ -113,16 +134,42 @@ function finish() {
   listening.value = false
   emit('state', 'idle')
   mark('结束')
-  if (!gotText && !hadError) emit('error', (isAndroid && !audioStarted ? MIC_BLOCKED : NO_RESULT) + diag())
+  if (!gotText && !hadError && !(isAndroid && !audioStarted && switchToLocal())) emit('error', (isAndroid && !audioStarted ? MIC_BLOCKED : NO_RESULT) + diag())
   emit('end', gotText)
+}
+
+function startLocal() {
+  ;(document.activeElement as HTMLElement | null)?.blur?.()
+  listening.value = true
+  emit('state', 'starting')
+  emit('start')
+  local = new LocalRecognizer({
+    onState: (s) => emit('state', s),
+    onProgress: (v) => emit('progress', v),
+    onText: (f, i) => emit('text', f, i),
+    onError: (m) => emit('error', m),
+    onEnd: (got) => {
+      listening.value = false
+      local = null
+      emit('state', 'idle')
+      emit('end', got)
+    },
+  })
+  local.start()
 }
 
 function toggle() {
   if (listening.value) {
-    requestStop()
+    if (local) local.stop()
+    else requestStop()
     return
   }
-  if (!Ctor || props.disabled) return
+  if (props.disabled) return
+  if (useLocal.value) {
+    startLocal()
+    return
+  }
+  if (!Ctor) return
   gotText = false
   hadError = false
   ended = false
@@ -169,6 +216,7 @@ function toggle() {
     mark('错误:' + e.error)
     if (e.error === 'aborted') return
     hadError = true
+    if ((e.error === 'not-allowed' || e.error === 'service-not-allowed' || e.error === 'network') && switchToLocal()) return
     emit('error', (ERRORS[e.error] || '语音识别出错：' + e.error) + diag())
   }
   rec.onend = finish
@@ -189,6 +237,7 @@ function toggle() {
 onBeforeUnmount(() => {
   clearTimers()
   rec?.abort()
+  local?.abort()
 })
 defineExpose({ supported })
 </script>

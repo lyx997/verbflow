@@ -30,7 +30,8 @@ const isDict = computed(() => props.exercise.kind === 'dictation')
 const voiceAllowed = computed(() => !(props.exercise.kind === 'recall' && props.exercise.itemType === 'word'))
 let voiceBase = ''
 const voiceMsg = ref('')
-const micState = ref<'idle' | 'starting' | 'listening' | 'hearing'>('idle')
+const micState = ref<'idle' | 'starting' | 'loading' | 'listening' | 'hearing' | 'transcribing'>('idle')
+const micProgress = ref(0)
 const liveFinal = ref('')
 const liveInterim = ref('')
 const liveWords = computed(() => [
@@ -219,13 +220,19 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onWindowKey))
           :placeholder="ex.kind === 'complete' ? '输入空缺的单词' : '输入英文'" autocapitalize="off" autocomplete="off" spellcheck="false" @keydown.enter="onEnter" />
         <textarea v-else ref="inputEl" v-model="input" class="input en grow" rows="2" :disabled="!!result" :placeholder="isDict ? '听到什么就写什么…' : '用英文表达这句话…'"
           autocapitalize="sentences" autocomplete="off" spellcheck="false" @keydown.enter="onEnter" />
-        <MicButton v-if="voiceAllowed && !result" @start="onVoiceStart" @text="onVoiceText" @state="micState = $event" @error="onVoiceError" @end="onVoiceEnd" />
+        <MicButton v-if="voiceAllowed && !result" @start="onVoiceStart" @text="onVoiceText" @state="micState = $event" @progress="micProgress = $event" @error="onVoiceError" @end="onVoiceEnd" />
       </div>
       <!-- 语音识别实时显示 -->
       <div v-if="micState !== 'idle' && !result" class="live">
         <div class="live-status tiny">
           <i class="live-dot" :class="micState" />
-          {{ micState === 'starting' ? '正在打开麦克风…' : micState === 'listening' ? '麦克风已开启，请说英文' : '正在识别…说完停顿一下会自动结束' }}
+          {{
+            micState === 'starting' ? '正在打开麦克风…'
+            : micState === 'loading' ? `首次使用，正在下载识别模型 ${micProgress}%（可以先说，录音已开始）`
+            : micState === 'listening' ? '麦克风已开启，请说英文'
+            : micState === 'transcribing' ? '正在识别最后一句…'
+            : '正在识别…说完停顿一下会自动结束'
+          }}
         </div>
         <div class="live-words en">
           <span v-for="(x, i) in liveWords" :key="i + x.w" :class="{ pending: !x.done }">{{ x.w }}</span>

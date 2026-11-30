@@ -26,6 +26,8 @@ export default defineConfig({
     },
   ],
   define: { __APP_VERSION__: JSON.stringify(APP_VERSION) },
+  // 语音识别 Worker 使用 ES 模块（transformers.js 需要动态加载）
+  worker: { format: 'es' },
   build: {
     target: 'es2019',
     chunkSizeWarningLimit: 1500,
