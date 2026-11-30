@@ -179,18 +179,6 @@ function doReset() {
     </section>
 
     <section class="stack">
-      <h3 class="section-title">语音输入</h3>
-      <div class="seg">
-        <button :class="{ on: (s.voiceEngine || 'auto') === 'auto' }" @click="app.updateSettings({ voiceEngine: 'auto' })">自动</button>
-        <button :class="{ on: s.voiceEngine === 'browser' }" @click="app.updateSettings({ voiceEngine: 'browser' })">浏览器自带</button>
-        <button :class="{ on: s.voiceEngine === 'local' }" @click="app.updateSettings({ voiceEngine: 'local' })">本地识别</button>
-      </div>
-      <p class="tiny faint">
-        浏览器自带：识别快、逐词实时显示，但安卓需要 Google 语音服务、iPhone 需要 Siri，部分手机用不了。本地识别：在网页里运行识别模型，只需要麦克风权限；首次下载约 40MB，说话时每一两秒更新一次文字。“自动”会优先用浏览器自带，安卓上用不了时自动改用本地识别。
-      </p>
-    </section>
-
-    <section class="stack">
       <h3 class="section-title">AI 语义判分（预留，可选）</h3>
       <div class="card tight stack" style="gap: 8px">
         <input class="input" placeholder="https://your-ai-service/evaluate（留空则不启用）" :value="s.aiEndpoint" @change="app.updateSettings({ aiEndpoint: ($event.target as HTMLInputElement).value })" />
