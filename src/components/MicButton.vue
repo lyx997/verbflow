@@ -41,6 +41,17 @@ let gotText = false
 let hadError = false
 let silenceTimer: ReturnType<typeof setTimeout> | undefined
 let maxTimer: ReturnType<typeof setTimeout> | undefined
+let forceTimer: ReturnType<typeof setTimeout> | undefined
+let ended = true
+
+const isAndroid = typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent)
+const isIOS = typeof navigator !== 'undefined' && /iPhone|iPad|iPod/i.test(navigator.userAgent)
+/** 识别不到内容时的说明：按系统给出最可能的原因和替代办法 */
+const NO_RESULT = isAndroid
+  ? '没有识别到内容。安卓 Chrome 的语音识别需要连接谷歌服务器，国内网络下通常无法使用。请改用输入法键盘上的🎤语音输入（讯飞、搜狗、百度或手机自带输入法都可以，切换到英文识别），同样能边说边出字。'
+  : isIOS
+    ? '没有识别到内容。iPhone 请在 Safari 中打开本网站（从主屏幕图标打开时可能无法识别），并在设置中开启 Siri 与听写；也可以直接用键盘上的🎤听写输入。'
+    : '没有识别到内容。请检查麦克风和网络，也可以改用输入法自带的语音输入。'
 
 const SILENCE_MS = 2200 // 说完停顿多久自动结束
 const FIRST_WORD_MS = 7000 // 开始后多久还没说话就结束
@@ -58,20 +69,45 @@ const ERRORS: Record<string, string> = {
 function clearTimers() {
   clearTimeout(silenceTimer)
   clearTimeout(maxTimer)
+  clearTimeout(forceTimer)
+}
+/** 请求结束；有的浏览器（如连不上服务器时）调用 stop 后不再回调，1.5 秒后强制收尾 */
+function requestStop() {
+  rec?.stop()
+  clearTimeout(forceTimer)
+  forceTimer = setTimeout(() => {
+    if (ended) return
+    try {
+      rec?.abort()
+    } catch {
+      /* 忽略 */
+    }
+    finish()
+  }, 1500)
 }
 function stopAfter(ms: number) {
   clearTimeout(silenceTimer)
-  silenceTimer = setTimeout(() => rec?.stop(), ms)
+  silenceTimer = setTimeout(requestStop, ms)
+}
+function finish() {
+  if (ended) return
+  ended = true
+  clearTimers()
+  listening.value = false
+  emit('state', 'idle')
+  if (!gotText && !hadError) emit('error', NO_RESULT)
+  emit('end', gotText)
 }
 
 function toggle() {
   if (listening.value) {
-    rec?.stop()
+    requestStop()
     return
   }
   if (!Ctor || props.disabled) return
   gotText = false
   hadError = false
+  ended = false
   rec = new Ctor()
   rec.lang = props.lang
   rec.interimResults = true
@@ -97,25 +133,19 @@ function toggle() {
   rec.onerror = (e: any) => {
     if (e.error === 'aborted') return
     hadError = true
-    emit('error', ERRORS[e.error] || '语音识别出错：' + e.error)
+    // 安卓连不上谷歌语音服务时通常报 network
+    emit('error', e.error === 'network' && isAndroid ? NO_RESULT : ERRORS[e.error] || '语音识别出错：' + e.error)
   }
-  rec.onend = () => {
-    clearTimers()
-    listening.value = false
-    emit('state', 'idle')
-    if (!gotText && !hadError) {
-      emit('error', '没有识别到内容。iPhone 请在 Safari 中打开本网站（从主屏幕图标打开时可能无法识别），也可以直接用键盘上的🎤听写输入。')
-    }
-    emit('end', gotText)
-  }
+  rec.onend = finish
   try {
     rec.start()
     listening.value = true
     emit('state', 'starting')
     emit('start')
     stopAfter(FIRST_WORD_MS)
-    maxTimer = setTimeout(() => rec?.stop(), MAX_MS)
+    maxTimer = setTimeout(requestStop, MAX_MS)
   } catch (err: any) {
+    ended = true
     listening.value = false
     emit('error', '无法启动语音识别：' + (err?.message || err))
   }
