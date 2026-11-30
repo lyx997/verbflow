@@ -69,7 +69,7 @@ let t0 = 0
 function mark(ev: string) {
   log.push(`${ev}@${((Date.now() - t0) / 1000).toFixed(1)}s`)
 }
-const diag = () => `（诊断：${log.join(' → ') || '无事件'}；${isAndroid ? '安卓' : isIOS ? 'iOS' : '电脑'}，${navigator.userAgent.match(/Chrome\/[\d]+/)?.[0] || ''}）`
+const diag = () => `（浏览器自带识别 诊断：${log.join(' → ') || '无事件'}；${isAndroid ? '安卓' : isIOS ? 'iOS' : '电脑'}，${navigator.userAgent.match(/Chrome\/[\d]+/)?.[0] || ''}）`
 
 const isAndroid = typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent)
 const isIOS = typeof navigator !== 'undefined' && /iPhone|iPad|iPod/i.test(navigator.userAgent)
@@ -217,7 +217,7 @@ function toggle() {
     if (e.error === 'aborted') return
     hadError = true
     if ((e.error === 'not-allowed' || e.error === 'service-not-allowed' || e.error === 'network') && switchToLocal()) return
-    emit('error', (ERRORS[e.error] || '语音识别出错：' + e.error) + diag())
+    emit('error', '【浏览器自带识别】' + (ERRORS[e.error] || '语音识别出错：' + e.error) + diag())
   }
   rec.onend = finish
   try {

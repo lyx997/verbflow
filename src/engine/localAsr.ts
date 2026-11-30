@@ -87,7 +87,18 @@ export class LocalRecognizer {
     try {
       this.stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } })
     } catch (e: any) {
-      this.h.onError(e?.name === 'NotAllowedError' ? '没有麦克风权限。请在 Chrome 里允许本网站使用麦克风。' : '无法打开麦克风：' + (e?.message || e))
+      const name = e?.name || 'Error'
+      this.h.onError(
+        '【本地识别】' +
+          (name === 'NotAllowedError'
+            ? '网页拿不到麦克风：请在 Chrome 的“网站设置 → 麦克风”里允许本网站，并确认 Chrome 应用本身的麦克风权限是“允许”。不要在 Google 应用或其他 App 内置的浏览器里打开，请用 Chrome 打开。'
+            : name === 'NotFoundError'
+              ? '找不到麦克风。'
+              : name === 'NotReadableError'
+                ? '麦克风正被其他应用占用（如通话、录音、Google 语音），请关闭后再试。'
+                : '无法打开麦克风。') +
+          `（错误：${name} ${e?.message || ''}）`,
+      )
       this.h.onEnd(false)
       return
     }
@@ -98,7 +109,7 @@ export class LocalRecognizer {
       progressListeners.add(onP)
       call('load')
         .catch((e) => {
-          this.h.onError('识别模型下载失败，请检查网络后重试：' + e.message)
+          this.h.onError('【本地识别】识别模型下载失败，请检查网络后重试：' + e.message)
           this.abort()
         })
         .finally(() => progressListeners.delete(onP))
@@ -182,7 +193,7 @@ export class LocalRecognizer {
     this.stopped = true
     this.release()
     if (!this.speech || this.length < SAMPLE_RATE * 0.3) {
-      this.h.onError('没有听到说话声，请靠近麦克风再试一次。')
+      this.h.onError('【本地识别】没有听到说话声，请靠近麦克风再试一次。')
       this.h.onEnd(false)
       return
     }
@@ -191,10 +202,10 @@ export class LocalRecognizer {
       const text = await call('transcribe', this.audio())
       if (text) this.h.onText(text, '')
       else if (this.interimText) this.h.onText(this.interimText, '')
-      else this.h.onError('没有识别出内容，请说清楚一点再试一次。')
+      else this.h.onError('【本地识别】没有识别出内容，请说清楚一点再试一次。')
       this.h.onEnd(!!(text || this.interimText))
     } catch (e: any) {
-      this.h.onError('识别失败：' + e.message)
+      this.h.onError('【本地识别】识别失败：' + e.message)
       this.h.onEnd(false)
     }
   }
