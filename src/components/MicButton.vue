@@ -48,7 +48,7 @@ const isAndroid = typeof navigator !== 'undefined' && /Android/i.test(navigator.
 const isIOS = typeof navigator !== 'undefined' && /iPhone|iPad|iPod/i.test(navigator.userAgent)
 /** 识别不到内容时的说明：按系统给出最可能的原因和替代办法 */
 const NO_RESULT = isAndroid
-  ? '没有识别到内容。安卓 Chrome 的语音识别需要连接谷歌服务器，国内网络下通常无法使用。请改用输入法键盘上的🎤语音输入（讯飞、搜狗、百度或手机自带输入法都可以，切换到英文识别），同样能边说边出字。'
+  ? '没有识别到内容。安卓 Chrome 的语音识别依赖手机上的 Google 语音服务：请在 Play 商店安装或更新“Google”应用和“Speech Recognition & Synthesis from Google”，并在系统设置的“默认语音输入”中选择 Google。也可以直接用键盘（如 Gboard）上的🎤语音输入。'
   : isIOS
     ? '没有识别到内容。iPhone 请在 Safari 中打开本网站（从主屏幕图标打开时可能无法识别），并在设置中开启 Siri 与听写；也可以直接用键盘上的🎤听写输入。'
     : '没有识别到内容。请检查麦克风和网络，也可以改用输入法自带的语音输入。'
@@ -134,7 +134,7 @@ function toggle() {
     if (e.error === 'aborted') return
     hadError = true
     // 安卓连不上谷歌语音服务时通常报 network
-    emit('error', e.error === 'network' && isAndroid ? NO_RESULT : ERRORS[e.error] || '语音识别出错：' + e.error)
+    emit('error', ERRORS[e.error] || '语音识别出错：' + e.error)
   }
   rec.onend = finish
   try {
