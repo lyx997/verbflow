@@ -1,7 +1,8 @@
 // VerbFlow Service Worker：离线缓存
-// 页面 HTML：网络优先（保证更新），离线时回退缓存
+// 页面 HTML：网络优先（保证更新），离线时回退缓存；向服务器重新验证，不用浏览器的 HTTP 缓存
+// （GitHub Pages 会让浏览器缓存页面 10 分钟，否则刷新也可能拿到旧版本）
 // 静态资源：缓存优先（文件名带哈希，内容不可变）
-const CACHE = 'verbflow-v2'
+const CACHE = 'verbflow-v3'
 const CORE = ['./', './index.html', './manifest.webmanifest', './icon.svg', './icon-192.png', './icon-512.png']
 
 self.addEventListener('install', (event) => {
@@ -38,9 +39,15 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(req.url)
   if (url.origin !== self.location.origin) return
 
+  // 版本文件：永远走网络，用于检查更新
+  if (url.pathname.endsWith('/version.json')) {
+    event.respondWith(fetch(req.url, { cache: 'no-store' }))
+    return
+  }
+
   if (req.mode === 'navigate') {
     event.respondWith(
-      fetch(req)
+      fetch(req.url, { cache: 'no-cache', credentials: 'same-origin' })
         .then((res) => {
           const copy = res.clone()
           caches.open(CACHE).then((c) => c.put('./index.html', copy))

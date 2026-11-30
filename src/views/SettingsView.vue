@@ -8,6 +8,7 @@ import { browserTTS, bestVoice } from '../engine/tts'
 import { stats } from '../data'
 import PageHeader from '../components/PageHeader.vue'
 import Icon from '../components/Icon.vue'
+import { APP_VERSION, checkForUpdate, updateAvailable } from '../pwa'
 
 const app = useApp()
 const s = computed(() => app.data.settings)
@@ -207,7 +208,11 @@ function doReset() {
     </section>
 
     <section class="card tight tiny muted">
-      VerbFlow 1.0 · 知识库：{{ stats.words }} 个词汇（名词 {{ stats.nouns }} / 动词 {{ stats.verbs }} / 形容词副词 {{ stats.adjadv }} / 功能词 {{ stats.functionWords }}）· {{ stats.coreVerbs }} 个核心动词 · {{ stats.phrases }} 个搭配 · {{ stats.scenes }} 个场景 · {{ stats.sentences }} 个场景句
+      <div class="row-between" style="margin-bottom: 6px">
+        <span>当前版本 <b class="tabular">{{ APP_VERSION }}</b></span>
+        <button class="btn sm ghost" @click="checkForUpdate().then(() => flash(updateAvailable ? '发现新版本，点页面顶部“立即更新”' : '已是最新版本'))">检查更新</button>
+      </div>
+      VerbFlow · 知识库：{{ stats.words }} 个词汇（名词 {{ stats.nouns }} / 动词 {{ stats.verbs }} / 形容词副词 {{ stats.adjadv }} / 功能词 {{ stats.functionWords }}）· {{ stats.coreVerbs }} 个核心动词 · {{ stats.phrases }} 个搭配 · {{ stats.scenes }} 个场景 · {{ stats.sentences }} 个场景句
     </section>
 
     <transition name="fade"><div v-if="msg" class="toast">{{ msg }}</div></transition>
