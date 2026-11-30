@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useRoute } from 'vue-router'
-import { phrasesForWord, POS_LABELS, scenesForWord, sentencesForWord, TAG_LABELS, verbMap, wordMap, words } from '../data'
+import { phrasesForWord, POS_LABELS, RELATION_LABELS, scenesForWord, sentencesForWord, TAG_LABELS, verbMap, wordMap, wordRelations, words, type RelationKind } from '../data'
 import { formatInterval } from '../engine/srs'
 import { useApp } from '../stores/app'
 import PageHeader from '../components/PageHeader.vue'
@@ -13,6 +13,14 @@ import Icon from '../components/Icon.vue'
 const route = useRoute()
 const app = useApp()
 const w = computed(() => wordMap.get(route.params.id as string))
+/** 语义关系：按 近义 → 反义 → 易混 → 同词族 排列 */
+const REL_ORDER: RelationKind[] = ['syn', 'ant', 'conf', 'fam']
+const relations = computed(() =>
+  (w.value ? wordRelations.get(w.value.id) || [] : [])
+    .slice()
+    .sort((a, b) => REL_ORDER.indexOf(a.kind) - REL_ORDER.indexOf(b.kind))
+    .map((r) => ({ ...r, words: r.wordIds.map((id) => wordMap.get(id)!).filter(Boolean) })),
+)
 const rec = computed(() => (w.value ? app.getRecord('word', w.value.id) : undefined))
 const phrases = computed(() => (w.value ? phrasesForWord(w.value.id) : []))
 const sentences = computed(() => (w.value ? sentencesForWord(w.value.id).filter((x) => !w.value!.examples.some((e) => e.en === x.english)).slice(0, 6) : []))
@@ -63,6 +71,24 @@ const levelText = ['', '基础', '进阶', '提高']
       <div class="row" style="gap: 6px">
         <button v-if="!rec || rec.masteryLevel < 4" class="btn sm soft" @click="app.markMastered('word', w.id)">已掌握</button>
         <button class="btn sm" @click="app.rate('word', w.id, 'again')">需要复习</button>
+      </div>
+    </section>
+
+    <section v-if="relations.length" class="stack">
+      <h3 class="section-title">相关词</h3>
+      <div class="list">
+        <div v-for="(r, i) in relations" :key="i" class="list-item rel" :class="r.kind">
+          <span class="rel-tag">{{ RELATION_LABELS[r.kind] }}</span>
+          <div class="grow stack" style="gap: 4px">
+            <div class="chips">
+              <router-link v-for="x in r.words" :key="x.id" :to="`/word/${x.id}`" class="chip outline en">
+                {{ x.word }} <span class="faint" style="font-weight: 400">{{ x.meanings[0] }}</span>
+              </router-link>
+            </div>
+            <div v-if="r.note" class="small">{{ r.note }}</div>
+            <div v-for="ex in r.examples || []" :key="ex" class="small en muted">{{ ex }}</div>
+          </div>
+        </div>
       </div>
     </section>
 
@@ -118,4 +144,10 @@ const levelText = ['', '基础', '进阶', '提高']
 
 <style scoped>
 .meanings { display: flex; flex-direction: column; gap: 2px; font-size: 17px; font-weight: 550; margin-top: 4px; }
+.rel { align-items: flex-start; }
+.rel-tag { flex-shrink: 0; font-size: 12px; font-weight: 650; padding: 2px 8px; border-radius: 6px; margin-top: 3px; }
+.rel.syn .rel-tag { background: rgba(46, 158, 91, 0.14); color: #2e9e5b; }
+.rel.ant .rel-tag { background: rgba(214, 69, 69, 0.14); color: #d64545; }
+.rel.fam .rel-tag { background: rgba(59, 125, 216, 0.14); color: #3b7dd8; }
+.rel.conf .rel-tag { background: rgba(232, 137, 12, 0.16); color: #e8890c; }
 </style>

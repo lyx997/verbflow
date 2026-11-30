@@ -112,3 +112,23 @@ describe('动词搭配扩充', () => {
     expect(meaningsOverlap('打电话', '打电话请病假')).toBe(false)
   })
 })
+
+import { wordRelations, unresolvedRelations, relationBetween } from '../src/data'
+
+describe('单词语义关系', () => {
+  it('关系数据中的词都能在词库中唯一找到', () => {
+    expect(unresolvedRelations).toEqual([])
+  })
+  it('四类关系都有，且是双向的', () => {
+    const kinds = new Set([...wordRelations.values()].flat().map((r) => r.kind))
+    expect([...kinds].sort()).toEqual(['ant', 'conf', 'fam', 'syn'])
+    const borrow = words.find((w) => w.word === 'borrow')!.id
+    const lend = words.find((w) => w.word === 'lend')!.id
+    expect(relationBetween(borrow, lend)).toBe('conf')
+    expect(relationBetween(lend, borrow)).toBe('conf')
+  })
+  it('易混词都有区别说明和例句', () => {
+    const bad = [...wordRelations.entries()].flatMap(([id, rs]) => rs.filter((r) => r.kind === 'conf' && (!r.note || !r.examples?.length)).map(() => id))
+    expect(bad).toEqual([])
+  })
+})

@@ -436,3 +436,56 @@ for (const line of (col1 + col2 + col3 + col4 + col5).split('\n')) {
 export function collocationGloss(text: string): CollocationGloss | undefined {
   return collocationGlosses.get(text.trim().toLowerCase())
 }
+
+// ---------- 单词语义关系：近义 / 反义 / 词族 / 易混 ----------
+import relationsRaw from './raw/relations'
+
+export type RelationKind = 'syn' | 'ant' | 'fam' | 'conf'
+export const RELATION_LABELS: Record<RelationKind, string> = { syn: '近义', ant: '反义', fam: '同词族', conf: '易混' }
+export interface WordRelation {
+  kind: RelationKind
+  /** 同组的其他单词 id */
+  wordIds: string[]
+  /** 易混词：区别说明与对比例句 */
+  note?: string
+  examples?: string[]
+}
+/** 词 → 它参与的所有关系 */
+export const wordRelations = new Map<string, WordRelation[]>()
+/** 关系数据中无法在词库中唯一确定的词（数据校验用） */
+export const unresolvedRelations: string[] = []
+/** 易混词组（按数据文件顺序），用于网络页的快捷入口 */
+export const confusableGroups: string[][] = []
+
+/** 精确查词：word 或 word/词性；同一拼写有多个词性时必须标注词性 */
+function resolveRelWord(token: string): Word | undefined {
+  const [text, pos] = token.trim().split('/')
+  const list = words.filter((w) => w.word.toLowerCase() === text.toLowerCase() && (!pos || w.partOfSpeech === pos))
+  return list.length === 1 ? list[0] : undefined
+}
+
+for (const line of relationsRaw.split('\n')) {
+  const l = line.trim()
+  if (!l || l.startsWith('//')) continue
+  const [kind, list, note, ex] = l.split('|') as [RelationKind, string, string?, string?]
+  if (!(kind in RELATION_LABELS)) continue
+  const ids: string[] = []
+  for (const t of list.split(',')) {
+    const w = resolveRelWord(t)
+    if (w) ids.push(w.id)
+    else unresolvedRelations.push(`${kind}: ${t}`)
+  }
+  if (kind === 'conf' && ids.length > 1) confusableGroups.push(ids)
+  for (const id of ids) {
+    const others = ids.filter((x) => x !== id)
+    if (!others.length) continue
+    const arr = wordRelations.get(id) || []
+    arr.push({ kind, wordIds: others, note, examples: ex ? ex.split(' / ').map((s) => s.trim()) : undefined })
+    wordRelations.set(id, arr)
+  }
+}
+
+/** 两个单词之间的语义关系（没有则返回 undefined） */
+export function relationBetween(a: string, b: string): RelationKind | undefined {
+  return wordRelations.get(a)?.find((r) => r.wordIds.includes(b))?.kind
+}
